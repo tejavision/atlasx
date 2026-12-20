@@ -105,6 +105,112 @@ def test_a_path_relative_to_the_doc_counts_as_present(tmp_path):
     write(tmp_path, "src/a.py")
     assert found(tmp_path) == []
 
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from atlasx.check import check
+from atlasx.cli import main
+
+
+def write(root: Path, relative: str, text: str = "") -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def found(root: Path, **options) -> list[tuple[str, int, str, str]]:
+    findings, _ = check(root, **options)
+    return [(f.doc, f.line, f.target, f.kind) for f in findings]
+
+
+def test_a_link_to_a_missing_file_is_found(tmp_path):
+    write(tmp_path, "docs/guide.md", "See [the API](api.md) and [setup](setup.md).\n")
+    write(tmp_path, "docs/setup.md")
+    assert found(tmp_path) == [("docs/guide.md", 1, "docs/api.md", "link")]
+
+
+def test_web_links_anchors_and_patterns_are_skipped(tmp_path):
+    write(
+        tmp_path,
+        "README.md",
+        "[a](https://example.com) [b](#usage) [c](mailto:me@example.com) "
+        "[d](<docs/{name}.md>) [e](//cdn.example.com/x.js) [f](docs/*.md)\n",
+    )
+    assert found(tmp_path) == []
+
+
+def test_a_link_with_an_anchor_checks_only_the_file(tmp_path):
+    write(tmp_path, "README.md", "[a](docs/guide.md#install) [b](docs/gone.md#top)\n")
+    write(tmp_path, "docs/guide.md")
+    assert found(tmp_path) == [("README.md", 1, "docs/gone.md", "link")]
+
+
+def test_a_link_starting_with_a_slash_is_read_from_the_root(tmp_path):
+    write(tmp_path, "docs/a/b.md", "[x](/src/app.py) [y](/src/gone.py)\n")
+    write(tmp_path, "src/app.py")
+    assert found(tmp_path) == [("docs/a/b.md", 1, "src/gone.py", "link")]
+
+
+def test_a_reference_definition_is_checked(tmp_path):
+    write(tmp_path, "README.md", "Read [the guide][g].\n\n[g]: docs/guide.md\n")
+    assert found(tmp_path) == [("README.md", 3, "docs/guide.md", "link")]
+
+
+def test_a_link_out_of_the_repository_is_skipped(tmp_path):
+    write(tmp_path, "README.md", "[x](../elsewhere.md)\n")
+    assert found(tmp_path) == []
+
+
+def test_a_path_written_as_code_is_checked(tmp_path):
+    write(tmp_path, "README.md", "The rule is in `src/rules.py`; it was in `src/old.py:42`.\n")
+    write(tmp_path, "src/rules.py")
+    assert found(tmp_path) == [("README.md", 1, "src/old.py", "code")]
+
+
+def test_a_path_with_a_line_anchor_or_a_folder_is_checked(tmp_path):
+    write(tmp_path, "README.md", "`src/app.py#L10-L20` `src/` `src/gone/` `./src/app.py`\n")
+    write(tmp_path, "src/app.py")
+    assert found(tmp_path) == [("README.md", 1, "src/gone", "code")]
+
+
+def test_a_code_path_written_from_the_doc_is_resolved_from_it(tmp_path):
+    write(tmp_path, "docs/guide.md", "`../src/app.py` `../src/gone.py` `./plan.png`\n")
+    write(tmp_path, "src/app.py")
+    write(tmp_path, "docs/plan.png")
+    assert found(tmp_path) == [("docs/guide.md", 1, "src/gone.py", "code")]
+
+
+def test_a_dot_slash_code_path_is_read_from_the_doc_folder(tmp_path):
+    write(tmp_path, "docs/guide.md", "`./plan.png` here, `./src/app.py` from this folder\n")
+    write(tmp_path, "src/app.py")  # the copy at the root is not the one the doc names
+    write(tmp_path, "docs/src/app.py")
+    assert found(tmp_path) == [("docs/guide.md", 1, "docs/plan.png", "code")]
+
+
+def test_a_code_path_that_leaves_the_repository_is_skipped(tmp_path):
+    write(tmp_path, "docs/guide.md", "`../../outside/x.py` and `../../outside/y/`\n")
+    assert found(tmp_path) == []
+
+
+def test_code_that_is_not_a_repository_path_is_skipped(tmp_path):
+    write(
+        tmp_path,
+        "README.md",
+        "`pip install x` `path/to/file.py` `os.path` `src/*.py` `src/<name>.py` `src/a b.py`\n",
+    )
+    write(tmp_path, "src/app.py")
+    assert found(tmp_path) == []
+
+
+def test_a_path_relative_to_the_doc_counts_as_present(tmp_path):
+    write(tmp_path, "docs/guide.md", "`docs/images/a.png` and `src/a.py` from here\n")
+    write(tmp_path, "docs/docs/images/a.png")
+    write(tmp_path, "src/a.py")
+    assert found(tmp_path) == []
+
 
 def test_fenced_code_blocks_are_skipped(tmp_path):
     write(
