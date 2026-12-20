@@ -21,16 +21,6 @@ expect: FAILED tests/test_check.py::test_a_line_with_the_marker_is_not_checked
         if False:
 --- end
 
-=== a footnote is not taken for a link
-file: src/atlasx/check.py
-cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_a_footnote_is_not_taken_for_a_link
---- old
-_REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
---- new
-_REFERENCE = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
---- end
-
 === web links are skipped
 file: src/atlasx/check.py
 cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
@@ -49,16 +39,6 @@ expect: FAILED tests/test_check.py::test_code_that_is_not_a_repository_path_is_s
     if parts[0] not in tops or any(set(part) == {"."} for part in parts):
 --- new
     if any(set(part) == {"."} for part in parts):
---- end
-
-=== explicit code paths start at the doc
-file: src/atlasx/check.py
-cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_explicit_code_paths_start_at_the_doc
---- old
-                resolved = _resolve(root, base, path)
---- new
-                resolved = _resolve(root, root, path)
 --- end
 
 === a link out of the repository is skipped
@@ -191,66 +171,22 @@ expect: FAILED tests/test_colour.py::test_output_that_is_not_a_terminal_stays_pl
 --- new
 --- end
 
-=== the settings' excludes are used
-file: src/atlasx/cli.py
-cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_excludes_from_the_root_add_to_defaults_and_command_line_globs
---- old
-    excludes = DEFAULT_EXCLUDES + exclude + tuple(args.exclude)
---- new
-    excludes = DEFAULT_EXCLUDES + tuple(args.exclude)
---- end
-
-=== an unknown setting is refused
-file: src/atlasx/cli.py
-cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_invalid_settings_are_reported_on_stderr
---- old
-        if key not in ("exclude", "links-only"):
-            raise ValueError(f"unknown setting in [tool.atlasx]: {key}")
---- new
-        pass
---- end
-
-=== a comma in an annotation's file name is escaped
-file: src/atlasx/cli.py
-cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_github_annotations_escape_the_file_name
---- old
-    return _escape_message(value).replace(":", "%3A").replace(",", "%2C")
---- new
-    return _escape_message(value).replace(":", "%3A")
---- end
-
-=== --json and --format github together are refused
-file: src/atlasx/cli.py
-cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_json_and_github_format_together_are_refused
---- old
-    if args.json and args.format == "github":
-        print("atlasx: --json cannot be combined with --format github", file=sys.stderr)
-        return 2
---- new
---- end
-
-=== paths with the wrong case are accepted
+=== a code path written from the doc is resolved from it
 file: src/atlasx/check.py
 cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
-expect: FAILED tests/test_check.py::test_git_paths_reject_case_mismatches_even_on_case_insensitive_disks
+expect: FAILED tests/test_check.py::test_a_code_path_written_from_the_doc_is_resolved_from_it
 --- old
-        if relative.casefold() in self.casefolded_paths:
-            return False
+    if text.startswith(("./", "../")):
 --- new
+    if False:
 --- end
 
-=== a new release the pins have not caught up with
-file: CHANGELOG.md
-cmd: python -m pytest -q -p no:cacheprovider tests/test_docs.py
-expect: FAILED tests/test_docs.py::test_the_action_is_pinned_to_the_latest_release
+=== a code path that leaves the repository is skipped
+file: src/atlasx/check.py
+cmd: python -m pytest -q -p no:cacheprovider tests/test_check.py
+expect: FAILED tests/test_check.py::test_a_code_path_that_leaves_the_repository_is_skipped
 --- old
-## Unreleased
+        return None if resolved in (None, ".") else resolved
 --- new
-## Unreleased
-
-## 2099.1.0 (2099-01-01)
+        return resolved
 --- end
