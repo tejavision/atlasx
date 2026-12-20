@@ -4,27 +4,9 @@ Versions are YEAR.MONTH.PATCH, worked out from the `VERSION` file and the releas
 
 ## Unreleased
 
-## 2026.12.5 (2026-12-20)
-
-- In a git repository, a link or path whose letter case differs from the file's is reported on
-  Windows and macOS too, as it always was on Linux and GitHub (#13).
-- A path written as code that starts with `./` or `../` is checked from the doc's own folder, as a
-  link is, so `./images/plan.png` in `docs/guide.md` means `docs/images/plan.png`; one that leaves
-  the repository is skipped (#10).
-
-## 2026.12.4 (2026-12-20)
-
-- A footnote such as `[^1]: Some text.` is no longer read as a link to a file named `Some`;
-  a link written inside a footnote is still checked.
-
-## 2026.12.3 (2026-12-20)
-
-- `[tool.atlasx]` in the checked repository's `pyproject.toml` sets `exclude` and `links-only`
-  for every run, CI's included; each `--exclude` adds to it (#8).
-- `atlasx check --format github` prints each finding as a GitHub Actions annotation, which shows
-  on the pull request's line (#9).
-- The GitHub Action prints its findings that way.  Pinned to a release, it runs that release;
-  otherwise it runs the code it came with, so this repository's CI tests the commit it runs on.
+- A file path written as code from the doc, such as `../src/app.py` or `./images/plan.png`, is
+  resolved from the doc's folder and checked like a link. A path that leaves the repository is
+  skipped, and a path without a leading `./` or `../` is checked as before.
 
 ## 2026.12.2 (2026-12-19)
 
