@@ -71,13 +71,9 @@ def test_a_path_with_a_line_anchor_or_a_folder_is_checked(tmp_path):
 
 
 def test_a_code_path_written_from_the_doc_is_resolved_from_it(tmp_path):
-    write(
-        tmp_path,
-        "docs/guide.md",
-        "`../src/app.py` and `../src/gone.py` and `./images/plan.png`\n",
-    )
+    write(tmp_path, "docs/guide.md", "`../src/app.py` `../src/gone.py` `./plan.png`\n")
     write(tmp_path, "src/app.py")
-    write(tmp_path, "docs/images/plan.png")
+    write(tmp_path, "docs/plan.png")
     assert found(tmp_path) == [("docs/guide.md", 1, "src/gone.py", "code")]
 
 
