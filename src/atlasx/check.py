@@ -31,8 +31,7 @@ _SKIPPED_DIRS = {"node_modules", "venv", "dist", "build", "__pycache__", "site-p
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*$")
 _LINK = re.compile(r"!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+[\"'(][^)\n]*)?\)")
-# A footnote, such as "[^1]: Some text", is not a link definition.
-_REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
+_REFERENCE = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)")
 _CODE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _PATH = re.compile(r"^(?:\./)?[\w.@+-]+(?:/[\w.@+-]+)+/?$")
@@ -80,7 +79,6 @@ class Tree:
         self.root = root
         self.files: set[str] = set()
         self.folders: set[str] = set()
-        self.casefolded_paths: set[str] = set()
         with ThreadPoolExecutor(max_workers=2) as pool:
             listing = pool.submit(_git_files, root, "--cached", "--others", "--exclude-standard")
             # Deleted but not yet committed: git still lists it, the disk no longer has it.
@@ -98,14 +96,10 @@ class Tree:
             for end in range(1, len(parts)):
                 self.folders.add("/".join(parts[:end]))
 
-        self.casefolded_paths = {name.casefold() for name in self.files | self.folders}
-
     def exists(self, relative: str) -> bool:
         """Whether [relative], a path from the root with forward slashes, exists."""
         if relative in self.files or relative in self.folders or relative in ("", "."):
             return True
-        if relative.casefold() in self.casefolded_paths:
-            return False
         return (self.root / relative).exists()
 
 
@@ -130,8 +124,9 @@ def check_file(
 ) -> list[Finding]:
     """The references to missing files in one Markdown file, [doc] relative to [root].
 
-    Unless a code path starts with ./ or ../, it must start with one of the
-    top-level folders in [tops], so examples such as ``path/to/file.py`` are skipped.
+    [tops] are the names of the folders at the top of [root]: a path written as
+    code is checked only when it starts with one of them, so an example such as
+    ``path/to/file.py`` is not taken for a missing file.
     """
     try:
         text = (root / doc).read_text(encoding="utf-8")
@@ -183,16 +178,10 @@ def check_file(
         if links_only:
             continue
         for match in _CODE.finditer(line):
-            path = _code_path(match.group(1), tops)
-            if path is None:
+            path = _code_path(match.group(1), tops, root, base)
+            if path is None or _present(tree, folder, path):
                 continue
-            if path.startswith(("./", "../")):
-                # The doc's folder is already in the resolved path. Don't try it twice.
-                resolved = _resolve(root, base, path)
-                if resolved is not None and not _present(tree, "", resolved):
-                    add(number, resolved, "code")
-            elif not _present(tree, folder, path):
-                add(number, path, "code")
+            add(number, path, "code")
     return findings
 
 
@@ -225,19 +214,27 @@ def _link_path(raw: str) -> str | None:
     return target
 
 
-def _code_path(span: str, tops: set[str]) -> str | None:
-    """The repository path a code span names, or None when it does not look like one."""
+def _code_path(
+    span: str, tops: set[str], root: Path | None = None, base: Path | None = None
+) -> str | None:
+    """The repository path a code span names, or None when it does not look like one.
+
+    A span written from the doc, such as ``../src/app.py`` or ``./images/plan.png``,
+    is resolved from [base] the way a link is, and skipped when it leaves [root].
+    Any other span is checked only when its first folder is one of [tops], so an
+    example such as ``path/to/file.py`` is not taken for a missing file.
+    """
     if "/" not in span:
         return None
     text = _LOCATION.sub("", span.strip())
     if not _PATH.match(text):
         return None
-    parts = text.rstrip("/").split("/")
-    if parts[0] in (".", ".."):
-        # Allow navigation, but still skip shortened examples such as ./src/.../app.py.
-        if any(part.startswith("...") and set(part) == {"."} for part in parts):
+    if text.startswith(("./", "../")):
+        if root is None or base is None:
             return None
-        return text
+        resolved = _resolve(root, base, text)
+        return None if resolved in (None, ".") else resolved
+    parts = text.rstrip("/").split("/")
     if parts[0] not in tops or any(set(part) == {"."} for part in parts):
         return None
     return text.rstrip("/")
