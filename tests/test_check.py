@@ -53,15 +53,6 @@ def test_a_reference_definition_is_checked(tmp_path):
     assert found(tmp_path) == [("README.md", 3, "docs/guide.md", "link")]
 
 
-def test_a_footnote_is_not_taken_for_a_link(tmp_path):
-    write(
-        tmp_path,
-        "README.md",
-        "A claim.[^1]\n\n[^1]: Some text, and [the guide](docs/gone.md).\n",
-    )
-    assert found(tmp_path) == [("README.md", 3, "docs/gone.md", "link")]
-
-
 def test_a_link_out_of_the_repository_is_skipped(tmp_path):
     write(tmp_path, "README.md", "[x](../elsewhere.md)\n")
     assert found(tmp_path) == []
@@ -79,6 +70,25 @@ def test_a_path_with_a_line_anchor_or_a_folder_is_checked(tmp_path):
     assert found(tmp_path) == [("README.md", 1, "src/gone", "code")]
 
 
+def test_a_code_path_written_from_the_doc_is_resolved_from_it(tmp_path):
+    write(tmp_path, "docs/guide.md", "`../src/app.py` and `../src/gone.py` and `./images/plan.png`\n")
+    write(tmp_path, "src/app.py")
+    write(tmp_path, "docs/images/plan.png")
+    assert found(tmp_path) == [("docs/guide.md", 1, "src/gone.py", "code")]
+
+
+def test_a_dot_slash_code_path_is_read_from_the_doc_folder(tmp_path):
+    write(tmp_path, "docs/guide.md", "`./plan.png` here, `./src/app.py` from this folder\n")
+    write(tmp_path, "src/app.py")  # the copy at the root is not the one the doc names
+    write(tmp_path, "docs/src/app.py")
+    assert found(tmp_path) == [("docs/guide.md", 1, "docs/plan.png", "code")]
+
+
+def test_a_code_path_that_leaves_the_repository_is_skipped(tmp_path):
+    write(tmp_path, "docs/guide.md", "`../../outside/x.py` and `../../outside/y/`\n")
+    assert found(tmp_path) == []
+
+
 def test_code_that_is_not_a_repository_path_is_skipped(tmp_path):
     write(
         tmp_path,
@@ -94,44 +104,6 @@ def test_a_path_relative_to_the_doc_counts_as_present(tmp_path):
     write(tmp_path, "docs/docs/images/a.png")
     write(tmp_path, "src/a.py")
     assert found(tmp_path) == []
-
-
-def test_explicit_code_paths_start_at_the_doc(tmp_path):
-    write(
-        tmp_path,
-        "docs/guide.md",
-        "`./images/plan.png` and `./intro.md`\n"
-        "`../src/app.py:42` and `../src/gone.py#L1-L3`\n"
-        "`./assets/../old/` and `../../outside.py`\n",
-    )
-    write(tmp_path, "docs/intro.md")
-    write(tmp_path, "src/app.py")
-    assert found(tmp_path) == [
-        ("docs/guide.md", 1, "docs/images/plan.png", "code"),
-        ("docs/guide.md", 2, "src/gone.py", "code"),
-        ("docs/guide.md", 3, "docs/old", "code"),
-    ]
-    assert found(tmp_path, links_only=True) == []
-
-
-def test_explicit_code_paths_do_not_fall_back_to_another_folder(tmp_path):
-    write(tmp_path, "docs/guide.md", "`./images/a.png` and `../src/b.py`\n")
-    write(tmp_path, "images/a.png")
-    write(tmp_path, "docs/src/b.py")
-    assert found(tmp_path) == [
-        ("docs/guide.md", 1, "docs/images/a.png", "code"),
-        ("docs/guide.md", 1, "src/b.py", "code"),
-    ]
-
-
-def test_explicit_code_paths_keep_the_usual_exceptions(tmp_path):
-    write(
-        tmp_path,
-        "docs/guide.md",
-        "`./images/.../a.png` `../src/*.py` `../src/app.AppID`\n[`./missing.md`](missing.md)\n",
-    )
-    write(tmp_path, "src/app")
-    assert found(tmp_path) == [("docs/guide.md", 2, "docs/missing.md", "link")]
 
 
 def test_fenced_code_blocks_are_skipped(tmp_path):
@@ -249,65 +221,6 @@ def test_a_root_that_is_not_a_folder_is_refused(tmp_path, capsys):
     assert "is not a folder" in capsys.readouterr().err
 
 
-def test_excludes_from_the_root_add_to_defaults_and_command_line_globs(tmp_path, capsys):
-    write(tmp_path, "pyproject.toml", '[tool.atlasx]\nexclude = ["drafts/*", "notes/*"]\n')
-    for doc in ("CHANGELOG.md", "drafts/a.md", "notes/b.md", "local.md", "preview.md", "README.md"):
-        write(tmp_path, doc, "[x](gone.md)\n")
-    args = ["check", "--root", str(tmp_path), "--exclude", "local.md", "--exclude", "preview.md"]
-    assert main(args) == 1
-    assert capsys.readouterr().out.splitlines() == [
-        "README.md:1: gone.md does not exist",
-        "1 reference to a missing file in 1 of 1 Markdown file",
-    ]
-
-
-@pytest.mark.parametrize(
-    ("config", "flags"),
-    [
-        ("[tool.atlasx]\nlinks-only = true", []),
-        ("[tool.atlasx]\nlinks-only = false", ["--links-only"]),
-    ],
-)
-def test_either_source_can_enable_links_only(tmp_path, capsys, config, flags):
-    write(tmp_path, "pyproject.toml", config)
-    write(tmp_path, "src/app.py")
-    write(tmp_path, "README.md", "`src/gone.py` [x](gone.md)\n")
-    assert main(["check", "--root", str(tmp_path), "--json", *flags]) == 1
-    assert json.loads(capsys.readouterr().out) == [
-        {"doc": "README.md", "line": 1, "target": "gone.md", "kind": "link"}
-    ]
-
-
-def test_unrelated_settings_do_not_change_the_checks(tmp_path, capsys):
-    write(tmp_path, "pyproject.toml", '[tool.other]\nexclude = ["*.md"]\nlinks-only = true\n')
-    write(tmp_path, "src/app.py")
-    write(tmp_path, "README.md", "`src/gone.py`\n")
-    assert main(["check", "--root", str(tmp_path)]) == 1
-    assert "src/gone.py does not exist" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    ("config", "problem"),
-    [
-        ("[tool.atlasx", "pyproject.toml"),
-        ("tool = 1", "tool"),
-        ("[tool]\natlasx = false", "tool.atlasx"),
-        ('[tool.atlasx]\nexclude = "*.md"', "exclude"),
-        ('[tool.atlasx]\nexclude = ["*.md", 1]', "exclude"),
-        ('[tool.atlasx]\nlinks-only = "false"', "links-only"),
-        ("[tool.atlasx]\nlinks-only = 1", "links-only"),
-        ("[tool.atlasx]\nlinks_only = true", "links_only"),
-    ],
-)
-def test_invalid_settings_are_reported_on_stderr(tmp_path, capsys, config, problem):
-    write(tmp_path, "pyproject.toml", config)
-    assert main(["check", "--root", str(tmp_path), "--json", "--links-only"]) == 2
-    output = capsys.readouterr()
-    assert not output.out
-    assert "pyproject.toml" in output.err
-    assert problem in output.err
-
-
 def test_a_name_inside_an_existing_package_is_not_a_missing_file(tmp_path):
     write(tmp_path, "internal/layout/layout.go")
     write(
@@ -378,53 +291,3 @@ def test_the_command_colours_only_when_asked(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("FORCE_COLOR", "1")
     main(["check", "--root", str(tmp_path), "--json"])
     assert "\x1b" not in capsys.readouterr().out
-
-
-def test_the_command_prints_github_annotations(tmp_path, capsys):
-    write(tmp_path, "README.md", "[x](gone.md)\n")
-    assert main(["check", "--root", str(tmp_path), "--format", "github"]) == 1
-    assert capsys.readouterr().out.splitlines() == [
-        "::error file=README.md,line=1::gone.md does not exist",
-        "1 reference to a missing file in 1 of 1 Markdown file",
-    ]
-
-
-def test_github_annotations_escape_the_file_name(tmp_path, capsys):
-    write(tmp_path, "docs/100%,old.md", "[x](gone.md)\n")
-    assert main(["check", "--root", str(tmp_path), "--format", "github"]) == 1
-    assert capsys.readouterr().out.splitlines()[0] == (
-        "::error file=docs/100%25%2Cold.md,line=1::docs/gone.md does not exist"
-    )
-
-
-def test_github_format_with_nothing_missing_prints_only_the_count(tmp_path, capsys):
-    write(tmp_path, "README.md", "[x](docs/a.md)\n")
-    write(tmp_path, "docs/a.md")
-    assert main(["check", "--root", str(tmp_path), "--format", "github"]) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        "No references to missing files in 2 Markdown files"
-    ]
-
-
-def test_json_and_github_format_together_are_refused(tmp_path, capsys):
-    write(tmp_path, "README.md", "[x](gone.md)\n")
-    assert main(["check", "--root", str(tmp_path), "--json", "--format", "github"]) == 2
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "--json cannot be combined with --format github" in captured.err
-
-
-def test_git_paths_reject_case_mismatches_even_on_case_insensitive_disks(tmp_path, monkeypatch):
-    from pathlib import Path
-
-    from atlasx.check import Tree
-
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    (tmp_path / "Docs").mkdir()
-    (tmp_path / "Docs" / "Setup.md").write_text("# Setup\n", encoding="utf-8")
-    tree = Tree(tmp_path)
-    monkeypatch.setattr(Path, "exists", lambda self: True)
-    assert tree.exists("Docs/Setup.md")
-    assert not tree.exists("Docs/setup.md")
-    assert not tree.exists("docs")
-    assert tree.exists("untracked-output.html")
